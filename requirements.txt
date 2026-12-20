@@ -1,0 +1,5 @@
+# SoundVault Python requirements (used by the downloader and art_fetch.py)
+# Kept fresh automatically every 30 days by download_and_stem.sh --maintain
+yt-dlp>=2026.1.1
+requests>=2.31
+mutagen>=1.47

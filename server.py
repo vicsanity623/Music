@@ -1,4 +1,4 @@
-import sys, os, re, shutil, json, hmac, hashlib, base64, time, http.server, socketserver, functools
+import sys, os, re, shutil, json, hmac, hashlib, base64, time, threading, subprocess, http.server, socketserver, functools
 from http.server import SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
@@ -95,6 +95,41 @@ def _request_token(handler):
         return auth[7:].strip()
     q = parse_qs(urlparse(handler.path).query)
     return (q.get('token') or [''])[0]
+
+
+# ── Scheduled toolchain maintenance ──────────────────────────────────────────
+# YouTube regularly breaks old yt-dlp versions (HTTP 403 on the stream).
+# download_and_stem.sh refreshes yt-dlp + Python requirements and smoke-tests
+# the whole download pipeline every 30 days; the script keeps the "last run"
+# state itself and is silent when the refresh is not due. This thread just
+# pokes it once a day so the toolchain stays fresh even when no imports run.
+SCRIPT_DIR = os.environ.get('SCRIPT_DIR') or os.path.dirname(os.path.abspath(__file__))
+_MAINT_INTERVAL_SECS = 24 * 60 * 60
+
+def _maintenance_once():
+    script_path = os.path.join(SCRIPT_DIR, 'download_and_stem.sh')
+    if not os.path.isfile(script_path):
+        return
+    log_path = os.path.join(SCRIPT_DIR, 'playlist_import_log.txt')
+    try:
+        with open(log_path, 'a') as f_log:
+            subprocess.run(
+                [script_path, '--maintain-if-due'],
+                cwd=SCRIPT_DIR,
+                stdin=subprocess.DEVNULL,
+                stdout=f_log,
+                stderr=subprocess.STDOUT,
+                timeout=45 * 60,
+            )
+    except Exception as e:
+        print(f'[maint] maintenance run failed: {e}', file=sys.stderr)
+
+def _maintenance_loop():
+    while True:
+        _maintenance_once()
+        time.sleep(_MAINT_INTERVAL_SECS)
+
+threading.Thread(target=_maintenance_loop, daemon=True).start()
 
 
 class MusicHandler(SimpleHTTPRequestHandler):

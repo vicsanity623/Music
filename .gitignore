@@ -9,5 +9,8 @@ serve.sh
 /benchmarks
 roadmap.md
 batch_dl_log.txt
+.download_maint_state
+.download_cookie_source
 *.crt
 *.key
+.radio_quarantine

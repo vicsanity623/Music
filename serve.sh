@@ -57,10 +57,41 @@ start_server() {
 
   # Python 3 — allows CORS and proper MIME types
   python3 - "$PORT" <<'PYEOF'
-import sys, os, http.server, socketserver
+import sys, os, time, threading, subprocess, http.server, socketserver
 from http.server import SimpleHTTPRequestHandler
 
 PORT = int(sys.argv[1])
+
+# ── Scheduled toolchain maintenance ──────────────────────────
+# download_and_stem.sh refreshes yt-dlp + Python requirements and
+# smoke-tests the download pipeline every 30 days; this thread pokes
+# it daily so downloads keep working even when no imports run.
+SCRIPT_DIR = os.environ.get('SCRIPT_DIR') or ''
+
+def _maintenance_once():
+    script_path = os.path.join(SCRIPT_DIR, 'download_and_stem.sh')
+    if not SCRIPT_DIR or not os.path.isfile(script_path):
+        return
+    log_path = os.path.join(SCRIPT_DIR, 'playlist_import_log.txt')
+    try:
+        with open(log_path, 'a') as f_log:
+            subprocess.run(
+                [script_path, '--maintain-if-due'],
+                cwd=SCRIPT_DIR,
+                stdin=subprocess.DEVNULL,
+                stdout=f_log,
+                stderr=subprocess.STDOUT,
+                timeout=45 * 60,
+            )
+    except Exception as e:
+        print(f'[maint] maintenance run failed: {e}', file=sys.stderr)
+
+def _maintenance_loop():
+    while True:
+        _maintenance_once()
+        time.sleep(24 * 60 * 60)
+
+threading.Thread(target=_maintenance_loop, daemon=True).start()
 
 class MusicHandler(SimpleHTTPRequestHandler):
     def end_headers(self):
